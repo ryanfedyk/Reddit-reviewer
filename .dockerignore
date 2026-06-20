@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+venv
+env
+__pycache__
+*.pyc
+data
+*.db
+*.sqlite3
+.env
+README.md
+.firebaserc
+firebase.json
+.firebase
+public

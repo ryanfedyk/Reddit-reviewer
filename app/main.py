@@ -7,12 +7,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db
+from . import storage as db
+from .auth import require_scan_token, require_user
 from .config import settings
 from .drafter import try_generate_draft
 from .reddit_client import post_reply, whoami
@@ -46,16 +47,21 @@ async def _scan_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    task = asyncio.create_task(_scan_loop())
+    task = None
+    if settings.background_scan:
+        task = asyncio.create_task(_scan_loop())
+    else:
+        log.info("background scan disabled; expecting /api/cron/scan to drive scans")
     log.info("Reddit Reviewer started. Open %s", settings.app_base_url)
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="Reddit Reviewer", lifespan=lifespan)
@@ -69,10 +75,22 @@ class DraftUpdate(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
-# API routes
+# Public routes (no auth) — needed before the user can sign in
+# --------------------------------------------------------------------------- #
+@app.get("/api/web-config")
+async def web_config():
+    """Public Firebase web config + auth flag, consumed by the browser."""
+    return {
+        "auth_enabled": settings.auth_enabled,
+        "firebase": settings.firebase_web_config if settings.auth_enabled else {},
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Authenticated API routes
 # --------------------------------------------------------------------------- #
 @app.get("/api/status")
-async def status():
+async def status(user: dict = Depends(require_user)):
     return {
         "reddit_configured": settings.reddit_configured,
         "gemini_configured": settings.gemini_configured,
@@ -80,18 +98,21 @@ async def status():
         "username": whoami(),
         "scan_interval_minutes": settings.scan_interval_minutes,
         "counts": db.counts_by_status(),
+        "user": user.get("email"),
     }
 
 
 @app.get("/api/drafts")
-async def get_drafts(status: str = "pending"):
+async def get_drafts(status: str = "pending", user: dict = Depends(require_user)):
     if status == "all":
         return db.list_items()
     return db.list_items(status=status)
 
 
 @app.put("/api/drafts/{item_id}")
-async def edit_draft(item_id: str, payload: DraftUpdate):
+async def edit_draft(
+    item_id: str, payload: DraftUpdate, user: dict = Depends(require_user)
+):
     item = db.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="item not found")
@@ -100,7 +121,7 @@ async def edit_draft(item_id: str, payload: DraftUpdate):
 
 
 @app.post("/api/drafts/{item_id}/regenerate")
-async def regenerate(item_id: str):
+async def regenerate(item_id: str, user: dict = Depends(require_user)):
     item = db.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="item not found")
@@ -112,7 +133,11 @@ async def regenerate(item_id: str):
 
 
 @app.post("/api/drafts/{item_id}/post")
-async def post(item_id: str, payload: DraftUpdate | None = None):
+async def post(
+    item_id: str,
+    payload: DraftUpdate | None = None,
+    user: dict = Depends(require_user),
+):
     item = db.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="item not found")
@@ -139,7 +164,7 @@ async def post(item_id: str, payload: DraftUpdate | None = None):
 
 
 @app.post("/api/drafts/{item_id}/dismiss")
-async def dismiss(item_id: str):
+async def dismiss(item_id: str, user: dict = Depends(require_user)):
     item = db.get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="item not found")
@@ -148,7 +173,15 @@ async def dismiss(item_id: str):
 
 
 @app.post("/api/scan")
-async def manual_scan():
+async def manual_scan(user: dict = Depends(require_user)):
+    if not settings.reddit_configured:
+        raise HTTPException(status_code=400, detail="reddit not configured")
+    return await asyncio.to_thread(run_scan)
+
+
+@app.post("/api/cron/scan")
+async def cron_scan(_: bool = Depends(require_scan_token)):
+    """Scheduled scan entry point, called by Cloud Scheduler with X-Scan-Token."""
     if not settings.reddit_configured:
         raise HTTPException(status_code=400, detail="reddit not configured")
     return await asyncio.to_thread(run_scan)

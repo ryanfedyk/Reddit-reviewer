@@ -11,8 +11,14 @@ const TYPE_LABELS = {
   keyword: "keyword",
 };
 
+// Set by setupAuth() when Firebase auth is enabled; returns a fresh ID token.
+let getIdToken = async () => null;
+
 async function api(method, url, body) {
-  const opts = { method, headers: { "Content-Type": "application/json" } };
+  const headers = { "Content-Type": "application/json" };
+  const token = await getIdToken();
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const opts = { method, headers };
   if (body !== undefined) opts.body = JSON.stringify(body);
   const res = await fetch(url, opts);
   if (!res.ok) {
@@ -184,6 +190,74 @@ document.getElementById("scan-btn").addEventListener("click", async (e) => {
   }
 });
 
-refreshStatus();
-load();
-setInterval(refreshStatus, 30000);
+function startApp() {
+  refreshStatus();
+  load();
+  setInterval(refreshStatus, 30000);
+}
+
+// --- Firebase auth bootstrap ------------------------------------------------
+async function setupAuth() {
+  let cfg;
+  try {
+    cfg = await (await fetch("/api/web-config")).json();
+  } catch (_) {
+    cfg = { auth_enabled: false };
+  }
+
+  if (!cfg.auth_enabled) {
+    startApp(); // local/no-auth mode: behaves exactly as before
+    return;
+  }
+
+  const overlay = document.getElementById("login-overlay");
+  const signinBtn = document.getElementById("google-signin");
+  const signoutBtn = document.getElementById("signout-btn");
+  const loginError = document.getElementById("login-error");
+
+  const base = "https://www.gstatic.com/firebasejs/10.12.2";
+  const { initializeApp } = await import(`${base}/firebase-app.js`);
+  const {
+    getAuth,
+    GoogleAuthProvider,
+    signInWithPopup,
+    signOut,
+    onAuthStateChanged,
+  } = await import(`${base}/firebase-auth.js`);
+
+  const fbApp = initializeApp(cfg.firebase);
+  const auth = getAuth(fbApp);
+  const provider = new GoogleAuthProvider();
+  getIdToken = async () =>
+    auth.currentUser ? auth.currentUser.getIdToken() : null;
+
+  signinBtn.addEventListener("click", async () => {
+    loginError.textContent = "";
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (e) {
+      loginError.textContent = e.message;
+    }
+  });
+  signoutBtn.addEventListener("click", () => signOut(auth));
+
+  let started = false;
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      overlay.classList.add("hidden");
+      signoutBtn.classList.remove("hidden");
+      if (!started) {
+        started = true;
+        startApp();
+      } else {
+        refreshStatus();
+        load();
+      }
+    } else {
+      overlay.classList.remove("hidden");
+      signoutBtn.classList.add("hidden");
+    }
+  });
+}
+
+setupAuth();

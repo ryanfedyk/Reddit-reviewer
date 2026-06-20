@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 
-from . import db
+from . import storage as db
 from .config import settings
 from .drafter import try_generate_draft
 from .notifier import notify_new_drafts

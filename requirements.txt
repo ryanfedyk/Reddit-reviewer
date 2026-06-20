@@ -5,3 +5,5 @@ google-genai>=0.3
 pydantic-settings>=2.2
 python-dotenv>=1.0
 jinja2>=3.1
+# Firebase Auth (ID token verification) + Firestore storage on Cloud Run.
+firebase-admin>=6.5
