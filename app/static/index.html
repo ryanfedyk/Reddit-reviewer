@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reddit Reviewer</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Reddit Reviewer</h1>
+      <span id="status-pill" class="pill">…</span>
+    </div>
+    <div class="actions">
+      <nav class="tabs">
+        <button class="tab active" data-status="pending">Pending</button>
+        <button class="tab" data-status="posted">Posted</button>
+        <button class="tab" data-status="dismissed">Dismissed</button>
+      </nav>
+      <button id="scan-btn" class="btn primary">Scan now</button>
+    </div>
+  </header>
+
+  <main id="list">
+    <p class="empty">Loading…</p>
+  </main>
+
+  <template id="card-tpl">
+    <article class="card">
+      <div class="meta">
+        <span class="type-badge"></span>
+        <a class="permalink" target="_blank" rel="noopener">on Reddit ↗</a>
+        <span class="when"></span>
+      </div>
+      <div class="context"></div>
+      <div class="their-comment"></div>
+      <label class="draft-label">Your draft reply</label>
+      <textarea class="draft" rows="5"></textarea>
+      <div class="error"></div>
+      <div class="card-actions">
+        <button class="btn post">Post to Reddit</button>
+        <button class="btn save">Save edit</button>
+        <button class="btn regen">Regenerate</button>
+        <button class="btn ghost dismiss">Dismiss</button>
+      </div>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
